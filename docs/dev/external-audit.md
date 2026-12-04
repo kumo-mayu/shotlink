@@ -17,7 +17,12 @@ ShotLink
 VRChat の写真フォルダ（と、利用者が足したフォルダ）を見張り、新しく撮られた写真に写った QR コードを読んで、
 Windows のトースト通知で知らせる常駐アプリです。中身が URL なら、通知のクリック（設定によっては直接）で**既定のブラウザで開きます**。
 写真に写った QR は、VRChat の中で**他人が見せた物**であることが多い。つまり QR の中身は攻撃者が自由に決められる入力です。
-C# / Windows Forms / .NET 10。まだ公開していません。写真も QR の中身も、どこへも送らない（ネットにつながない）作りです。
+C# / Windows Forms / .NET 10。1.0.0 を公開済みで、1.1.0 を準備中です。写真も QR の中身も、どこへも送らない（ネットにつながない）作りです。
+
+1.1.0 で、エクスプローラーの画像の右クリックのメニューから、選んだ画像の QR を読む機能を足しました（`docs/spec/image-menu.md`）。
+メニューは HKCU の `SystemFileAssociations` に `"ShotLink.exe" --read "%1"` を登録し（設定で ON にしたときだけ）、
+2つ目に起きた exe は名前付きパイプでパスを1つ目へ渡します。手で選んだ画像も、開く・まとめるの決まりは見張りと同じです。
+受け取ったパスは、同じユーザーのほかのプロセスでも送れる口から来る、信じてはいけない入力です。
 
 - `ShotLink.Core/`：UI を持たない部分（QR の読み取り＝zxing-cpp、中身の振り分け `QrContent.cs`（`QrClassifier`）、`QrDispatcher`、同じ URL を開く間隔 `RecentOpenFilter`、
   ホワイトリスト `SiteAllowlist`（2026-10-17 に足した）、`ToastText`、`Settings`、`JsonFileStore`、`History`、`ImageIntegrity`、書き込みの待ち `FileReadyWaiter`、`PhotoProcessor`、見張り、ログ、URL を開く所 `UrlOpener`）
@@ -33,7 +38,8 @@ C# / Windows Forms / .NET 10。まだ公開していません。写真も QR の
 
 - `%USERPROFILE%\Pictures\VRChat`（本物の写真）と、ほかの「ピクチャ」の下
 - `%LOCALAPPDATA%\ShotLink`（本番の設定と履歴）、`%USERPROFILE%\AppData\LocalLow\VRChat`（VRChat の設定）
-- レジストリ（通知の登録・Run）
+- レジストリ（通知の登録・Run・`HKCU\Software\Classes\SystemFileAssociations` の右クリックのメニュー）
+- 名前付きパイプ（`KumoMayu.ShotLink.` で始まる物）。利用者の ShotLink が動いていれば、その受け口につながってしまう
 - attack で `SHOTLINK_HOME` を設定するなら、試験の中で作る一時フォルダだけ
 
 ## 走らせてよいコマンド
@@ -45,7 +51,7 @@ C# / Windows Forms / .NET 10。まだ公開していません。写真も QR の
 ## 使わない部品（attack だけ）
 
 `System.Diagnostics.Process`、`ProcessStartInfo`、`UseShellExecute`、`UrlOpener`、`Clipboard`、`System.Windows.Forms`、
-`Microsoft.Win32.Registry`、`Microsoft.Toolkit.Uwp.Notifications`、`HttpClient` などの通信。
+`Microsoft.Win32.Registry`、`Microsoft.Toolkit.Uwp.Notifications`、`System.IO.Pipes`、`HttpClient` などの通信。
 攻撃は「ShotLink が何をすると決めたか」（`QrAction`・`QrDecision`・`ToastText`・`SiteAllowlist.Contains`・`Settings`）で止める。実際に開く・コピーする・通知するところまでは行かない。
 
 ## 試験の置き場（attack だけ）
@@ -131,6 +137,22 @@ C# / Windows Forms / .NET 10。まだ公開していません。写真も QR の
   （ほかのアプリ・同じユーザーの別のプロセス・`-ToastActivated` での起動・ShotLink が止まっているときのクリック）。届くなら、何を開けるか（`http`/`https` の判定を通るか）
 - `TrayContext`・`QrListForm` の開く道が、Core の判定を必ず通るか
 
+**G. 画像の右クリックのメニューから読む（1.1.0 で足した。今回いちばん見てほしい所）**
+
+- `ManualRead`（Core。試験を書ける）：`Targets`（起動の引数）・`FromMessage`（受け口の文）・`IsSupported` に細工したパスを渡す。
+  相対のパス・`C:x.png`・`\\?\`・`\\.\`（デバイス）・UNC・`:` の付いた別のストリーム（`a.png:x`）・末尾の空白やドット・NUL・改行・とても長いパス・
+  拡張子の大文字小文字や `.png.exe`・`--read` を2回／値なし・100 件を超える行・UTF-8 として壊れたバイト。受けてはいけない物を受けないか、受けた物で何が起きるか
+- `PhotoProcessor` の手で読む道（`Enqueue(path, manual: true)`・`IQrSink.NothingFound`・`FileReadyWaiter.WaitAsync` の `timeout`）：
+  差し替えた部品で、手で読む画像が見張りの控え（`PhotoFailed`）に触れないか、QR が無い・読めない時に必ず1回だけ知らせるか、
+  見張りの写真と混ざったときに順・60 秒の決まり・まとめる決まりが見張りと同じに効くか、何百件も渡されたときに固まらないか
+- App の側は読むだけ：`ShotLink.App/SingleInstance.cs`（パイプの受け口）・`Program.cs`・`ImageMenuRegistration.cs`・`TrayContext.cs` の `ReadManually`・`SaveFromForm`。
+  - 同じユーザーの別のプロセスが受け口へ送れる物で、何ができるか（読ませる画像を選ばせる・大量に送る・つないだまま閉じない・受け口を先に開いて待つ）
+  - 受け口を止める・取りこぼす道（つながってすぐ切る・同時に何百もつなぐ・例外が捨てられて受け口が止まる）
+  - `ToastText.NothingFound` に渡るファイル名で、通知の見え方を偽れるか
+  - 登録の命令（`"%1"` の引用）に、ファイル名で別の引数を混ぜられるか
+  - 開発用の起動（`SHOTLINK_HOME`）で登録に触れる道
+  - 登録を書くのが設定の窓の OK だけか
+
 ## 既に分かっていること
 
 - 決め事どおりの振る舞い：起動前の写真は読まない、1枚に 4 件以上なら通知をまとめる、直接開くは既定 OFF、設定でまとめないにしたら全部開く、
@@ -145,6 +167,9 @@ C# / Windows Forms / .NET 10。まだ公開していません。写真も QR の
   2回目（同じ日）に、直しの抜けとして次も直した：60 秒の鍵のホストは `xn--` の形にそろえる（全角・句点・`xn--` の書き分け）、
   見えない文字は Cf の分類ごと取り除く、読み直してホストが変わる URL とそろえ直すと変わるホワイトリストの行は受け付けない
 - 前回までの攻撃の試験（`ShotLink.Core.Tests/Attack/` のファイル）で試した角度
+- 右クリックのメニューの決め事（2026-12-04 ユーザー判断。`docs/spec/image-menu.md`）：手で選んだ画像も「URL をブラウザで開く」に従う（ON なら開く）、
+  メニューは設定で ON にしたときだけ、動いていなければ起動して常駐する、QR が無ければ知らせる。
+  Windows 11 の新しいメニューには出ない。受け口は今のユーザーだけ（`CurrentUserOnly`）なので、別のユーザーからは送れない
 
 ## 重大度
 
@@ -156,5 +181,5 @@ C# / Windows Forms / .NET 10。まだ公開していません。写真も QR の
 ## Codex の設定（任意）
 
 - read：既定（2026-10-14 は codex-cli 0.160.1・gpt-6.1-sol・medium）
-- attack：`-m gpt-6-astra -c model_reasoning_effort='"medium"'`（2026-10-18 に使った）
+- attack：既定の gpt-6.1-sol・`high`（harness の決まり、2026-11-09。2026-10-18 は gpt-6-astra・medium）
 - attack の前に、本番の保存先の更新日時を控える：`ls -la --time-style=full-iso "$LOCALAPPDATA/ShotLink"`
