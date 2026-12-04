@@ -16,8 +16,8 @@ public static class SiteAllowlist
         // 保存と読み込みのたびにそろえるので、変わる行を残すと、開くサイトが知らないうちに減る（2026-10-18、Codex の2回目の攻撃の点検）
         var host = NormalizeOnce(entry);
 
-        // IPv6 は IdnHost でかっこが外れる。そのままでは URL として読めないので、読み直すときだけ付け直す
-        return host is not null && NormalizeOnce(host.Contains(':') ? $"[{host}]" : host) == host ? host : null;
+        // IPv6 は IdnHost でかっこが外れるが、NormalizeOnce がかっこの無い IPv6 に付け直して読む
+        return host is not null && NormalizeOnce(host) == host ? host : null;
     }
 
     static string? NormalizeOnce(string? entry)
@@ -30,6 +30,14 @@ public static class SiteAllowlist
 
         // 「*.example.com」「.example.com」と書く人もいる。どちらも下位を含む意味なので、そのまま example.com として扱う
         text = text.TrimStart('*').TrimStart('.');
+
+        // そろえた IPv6 はかっこが外れている（2001:db8::1）。保存して読み直すと、そのままでは URL として読めず、行が消えた
+        // （2026-12-04、Codex の点検 #6）。かっこの無い IPv6 だけ付け直す。example.com:8080 のようなポート付きはそのまま
+        if (!text.StartsWith('[') && System.Net.IPAddress.TryParse(text, out var ip) && ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+        {
+            text = $"[{text}]";
+        }
+
         if (!text.Contains("://", StringComparison.Ordinal))
         {
             text = "https://" + text;
