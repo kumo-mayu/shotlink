@@ -106,6 +106,23 @@ public sealed record ToastText(string Title, string Body, string Footer)
         || r.Value is >= 0xFE00 and <= 0xFE0F
         || r.Value is >= 0xE0100 and <= 0xE01EF;
 
-    static string Shorten(string text, int limit) =>
-        text.Length <= limit ? text : string.Concat(text.AsSpan(0, limit - 1), "…");
+    /// <summary>
+    /// 長ければ切って「…」を付ける。絵文字などのサロゲートペアの間では切らない。切ると壊れた UTF-16 が残り、
+    /// UTF-8 に直すところで例外になった（2026-12-04、Codex の点検 #8）
+    /// </summary>
+    static string Shorten(string text, int limit)
+    {
+        if (text.Length <= limit)
+        {
+            return text;
+        }
+
+        var cut = limit - 1;
+        if (char.IsHighSurrogate(text[cut - 1]))
+        {
+            cut--;
+        }
+
+        return string.Concat(text.AsSpan(0, cut), "…");
+    }
 }
