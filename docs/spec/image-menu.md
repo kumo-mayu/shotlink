@@ -19,7 +19,7 @@
 - Windows 11 の新しいメニューには出ない。出すには `IExplorerCommand` とパッケージ（署名した MSIX か sparse package）が要る [公式](https://learn.microsoft.com/windows/apps/get-started/best-practices#user-experience-ux)。ShotLink は署名していない exe なので、「その他のオプションを確認」の中（Shift＋右クリックでも出る）に出る
 - 命令は `"ShotLink.exe" --read "%1"`。Explorer は選んだファイルごとに exe を起こす
 - 2つ目の exe は、名前付きパイプ（`<保存先ごとの名前>.Read`）でパスを1つ目へ渡して終わる。パイプは今のユーザーだけ（`CurrentUserOnly`）。1つ目は起動したらすぐに受け口を開き、2つ目は受け口ができるまで 10 秒待つ（何枚か選ぶと、exe が一度に起きるため）。渡せなかったら、2つ目が「渡せませんでした」と窓で知らせる
-- 受けたパスは、絶対のパスで見張りと同じ拡張子の物だけを読む。デバイスの名前空間（`\.`・`\?`）・別のストリーム（`a.png:x`）・制御文字を含む物と、UTF-8 として壊れた文は受けない。ネットワーク上の場所（`\servershare`）は受ける（2026-12-04 ユーザー判断）。1回に 100 個まで。Explorer は、選び方の決まり（MultiSelectModel）を書かない命令では 16 個以上選ぶとメニューを出さない [公式](https://learn.microsoft.com/windows/win32/shell/how-to-employ-the-verb-selection-model)
+- 受けたパスは、絶対のパスで見張りと同じ拡張子の物だけを読む。デバイスの名前空間（`\\.\`・`\\?\`）・別のストリーム（`a.png:x`）・制御文字を含む物と、UTF-8 として壊れた文は受けない。ネットワーク上の場所（`\\server\share`）は受ける（2026-12-04 ユーザー判断）。1回に 100 個まで。Explorer は、選び方の決まり（MultiSelectModel）を書かない命令では 16 個以上選ぶとメニューを出さない [公式](https://learn.microsoft.com/windows/win32/shell/how-to-employ-the-verb-selection-model)
 - WebP も登録するが、利用者に見せる文には「PNG・JPEG」とだけ書く。WebP は実物で読んでいない [要確認]（仕様書 8章）
 - 書き終わりを待つのは 2 秒まで（見張りは 10 秒）。手で選んだ画像は書き終わっているので、待つのは壊れた画像のときだけになる。10 秒だと、壊れた画像1枚で後ろの画像も待たされた
 - exe を動かしたら、起動のたびに登録の場所を直す（Windows の起動時の登録と同じ）
