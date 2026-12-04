@@ -23,7 +23,10 @@ public static class QrClassifier
 
         // ブラウザに渡す形（AbsoluteUri）を読み直して、同じホストの URL にならない物は開かない。U+037E は IDN の変換で「;」に、
         // U+1FEF は「`」になり、見せたホスト名と渡す URL の読まれ方がずれた（2026-10-18、Codex の2回目の攻撃の点検）
-        if (host is not null && (TryWebUrl(url!.AbsoluteUri) is not { } again || TryIdnHost(again) != host))
+        // さらに、見せるホスト（xn-- の ASCII の形）に差し替えた URL も読み直す。Unicode のままの読み直しでは、全角の数字のホスト
+        // http://０xc0000201/ が 0xc0000201 という名前のままだが、ASCII にそろえると 192.0.2.1 の数のアドレスに読まれ、
+        // 見せた行き先とブラウザの行き先がずれうる（2026-12-04、Codex の点検）
+        if (host is not null && (TryWebUrl(url!.AbsoluteUri) is not { } again || TryIdnHost(again) != host || !SameHostAsAscii(url, host)))
         {
             host = null;
         }
@@ -47,6 +50,18 @@ public static class QrClassifier
         catch (UriFormatException)
         {
             return null;
+        }
+    }
+
+    static bool SameHostAsAscii(Uri url, string host)
+    {
+        try
+        {
+            return TryIdnHost(new UriBuilder(url) { Host = host }.Uri) == host;
+        }
+        catch (UriFormatException)
+        {
+            return false;
         }
     }
 
