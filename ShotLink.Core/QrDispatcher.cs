@@ -86,7 +86,10 @@ public sealed class QrDispatcher(RecentOpenFilter recentOpen)
     /// <summary>同じ URL かを比べる鍵。ホストは xn-- の形、ほかはブラウザに渡す形（既定のポート・パスの正規化は Uri がそろえる）</summary>
     static string ReopenKey(QrContent content)
     {
+        // 末尾のドット（example.com.）と中身の無い # も同じ行き先とみなす。別の鍵にすると、1枚に並べるだけで同じ所を3回開けた
+        // （2026-12-04、Codex の点検 #3）。? はサイトによって意味が変わりうるので、そろえない
         var url = content.Url!;
-        return $"{url.Scheme}://{content.Host}:{url.Port}{url.PathAndQuery}{url.Fragment}";
+        var fragment = url.Fragment == "#" ? "" : url.Fragment;
+        return $"{url.Scheme}://{content.Host!.TrimEnd('.')}:{url.Port}{url.PathAndQuery}{fragment}";
     }
 }
