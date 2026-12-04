@@ -172,7 +172,7 @@ sealed class SingleInstance : IDisposable
                 return;
             }
 
-            foreach (var path in ManualRead.FromMessage(Encoding.UTF8.GetString(buffer.ToArray())))
+            foreach (var path in ManualRead.FromMessage(buffer.ToArray()))
             {
                 Deliver(path);
             }
