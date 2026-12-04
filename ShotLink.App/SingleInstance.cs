@@ -19,6 +19,14 @@ sealed class SingleInstance : IDisposable
     /// <summary>1回に受ける文の上限。パス 100 個（ManualRead.MaxTargets）が収まる長さ。誰でも送れる口なので、上限を置く</summary>
     const int MaxMessageBytes = 64 * 1024;
 
+    /// <summary>受け口を作れなかったときに作り直す間隔。右クリックの2つ目は 10 秒待つので、その間に1回は作り直せる長さ</summary>
+    static readonly TimeSpan AcceptRetryInterval = TimeSpan.FromSeconds(5);
+
+    bool _acceptFailed;
+
+    /// <summary>受け口のできごとを書くログ。起動の早い所で受け口を開くので、あとから付ける</summary>
+    public Action<string>? Log { get; set; }
+
     readonly Mutex _mutex;
     readonly EventWaitHandle _signal;
     readonly string _pipeName;
@@ -122,8 +130,30 @@ sealed class SingleInstance : IDisposable
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                // 同じ名前の口を別のユーザーが持っている。右クリックからは読めないが、見張りは続ける
-                return;
+                // 同じ名前の口をほかのプロセスが先に持っている。あきらめると、相手が手放しても右クリックから読めないままになった
+                // （2026-12-04、Codex の点検 #5）。見張りは続け、間を置いて作り直す。ログは最初の1回だけ
+                if (!_acceptFailed)
+                {
+                    _acceptFailed = true;
+                    Log?.Invoke($"右クリックの受け口を開けない（作り直し続ける）：{e.GetType().Name}");
+                }
+
+                try
+                {
+                    await Task.Delay(AcceptRetryInterval, _stop.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                continue;
+            }
+
+            if (_acceptFailed)
+            {
+                _acceptFailed = false;
+                Log?.Invoke("右クリックの受け口を、作り直して開けた（先にほかのプロセスが同じ名前を持っていた）");
             }
 
             try

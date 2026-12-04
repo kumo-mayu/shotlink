@@ -69,6 +69,7 @@ sealed class TrayContext : ApplicationContext, IQrSink
         _retry.Tick += (_, _) => _watch.RetryMissing();
         _retry.Start();
 
+        instance.Log = app.Log.Write;
         instance.Listen(() => _ui.Post(_ => OpenSettings(), null));
         app.Startup.Refresh();
         app.ImageMenu.Refresh();
