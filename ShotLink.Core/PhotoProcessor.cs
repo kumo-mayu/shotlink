@@ -1,4 +1,4 @@
-using System.Threading.Channels;
+
 
 namespace ShotLink.Core;
 
@@ -36,7 +36,20 @@ public sealed class PhotoProcessor : IAsyncDisposable
     /// </summary>
     public static readonly TimeSpan ManualTimeout = TimeSpan.FromSeconds(2);
 
-    readonly Channel<(string Path, bool Manual)> _queue = Channel.CreateUnbounded<(string, bool)>(new UnboundedChannelOptions { SingleReader = true });
+    /// <summary>
+    /// 手で読む画像を待たせておける数。Explorer は1回に 15 個までしか渡さないので、人の操作では届かない。
+    /// 受け口へは同じユーザーのほかのプロセスも送れるので、送り続けられても行列が膨らみ続けないように上限を置く（2026-12-04、Codex の点検 #4）
+    /// </summary>
+    public const int MaxPendingManual = 1000;
+
+    // 見張りの写真と手で読む画像は別の行列にし、見張りを先に読む。撮った写真は、撮ってすぐ知らせるのが ShotLink の用事なので、
+    // 手で読む画像（壊れた画像なら 1 枚 2 秒待つ）を何百も送られても、後回しにしない（2026-12-04、Codex の点検 #4）
+    readonly object _gate = new();
+    readonly Queue<string> _watched = new();
+    readonly Queue<string> _manual = new();
+    readonly HashSet<string> _manualQueued = new(StringComparer.OrdinalIgnoreCase);
+    readonly SemaphoreSlim _ready = new(0);
+    bool _completed;
     readonly FileReadyWaiter _waiter;
     readonly IImageLoader _loader;
     readonly QrReader _reader;
@@ -80,24 +93,87 @@ public sealed class PhotoProcessor : IAsyncDisposable
     /// </param>
     public void Enqueue(string path, bool manual = false)
     {
-        // 読み手が1人の行列は残りの数を数えられない（Reader.Count が NotSupportedException）。自分で数える
-        Interlocked.Increment(ref _pending);
-        if (!_queue.Writer.TryWrite((path, manual)))
+        lock (_gate)
         {
-            Interlocked.Decrement(ref _pending);
+            if (_completed)
+            {
+                return;
+            }
+
+            if (manual)
+            {
+                // 同じ画像がまだ待っていれば、1回にまとめる
+                if (_manualQueued.Contains(path))
+                {
+                    return;
+                }
+
+                if (_manual.Count >= MaxPendingManual)
+                {
+                    Log($"手で読む画像が多すぎるので読まない：{Path.GetFileName(path)}");
+                    return;
+                }
+
+                _manualQueued.Add(path);
+                _manual.Enqueue(path);
+            }
+            else
+            {
+                _watched.Enqueue(path);
+            }
+
+            _pending++;
+        }
+
+        _ready.Release();
+    }
+
+    /// <summary>次に読む物。見張りの写真を先にする。無ければ null（終わりの合図）</summary>
+    (string Path, bool Manual)? Next()
+    {
+        lock (_gate)
+        {
+            if (_watched.TryDequeue(out var watched))
+            {
+                return (watched, false);
+            }
+
+            if (_manual.TryDequeue(out var manual))
+            {
+                _manualQueued.Remove(manual);
+                return (manual, true);
+            }
+
+            return null;
         }
     }
 
     /// <summary>試験のため：今ある分を全部処理し終えたら終わる</summary>
     public async Task CompleteAsync()
     {
-        _queue.Writer.TryComplete();
+        Complete();
         await _loop;
+    }
+
+    void Complete()
+    {
+        lock (_gate)
+        {
+            if (_completed)
+            {
+                return;
+            }
+
+            _completed = true;
+        }
+
+        // 行列の1件ごとに1回、終わりの合図に1回、待ちを解く
+        _ready.Release();
     }
 
     public async ValueTask DisposeAsync()
     {
-        _queue.Writer.TryComplete();
+        Complete();
         await _stop.CancelAsync();
         try
         {
@@ -108,12 +184,22 @@ public sealed class PhotoProcessor : IAsyncDisposable
         }
 
         _stop.Dispose();
+        _ready.Dispose();
     }
 
     async Task LoopAsync()
     {
-        await foreach (var (path, manual) in _queue.Reader.ReadAllAsync(_stop.Token))
+        while (true)
         {
+            await _ready.WaitAsync(_stop.Token);
+            if (Next() is not { } next)
+            {
+                // 行列が空のときに解かれるのは、終わりの合図だけ
+                return;
+            }
+
+            var (path, manual) = next;
+
             try
             {
                 await ProcessAsync(path, manual, _stop.Token);
@@ -130,7 +216,13 @@ public sealed class PhotoProcessor : IAsyncDisposable
                 Fail(path, manual, unreadable: true);
             }
 
-            if (Interlocked.Decrement(ref _pending) == 0)
+            int left;
+            lock (_gate)
+            {
+                left = --_pending;
+            }
+
+            if (left == 0)
             {
                 // 写真の処理の終わりの続きは、処理の呼び出しの上でそのまま走る。その上で返しても、まだ下の呼び出しが
                 // 写しや画像を掴んでいて戻らなかった（8K のあと .NET の分が 9〜46 MB 残った）。一度譲って、呼び出しを抜けてから返す
