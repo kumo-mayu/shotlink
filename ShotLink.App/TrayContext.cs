@@ -338,7 +338,7 @@ sealed class TrayContext : ApplicationContext, IQrSink
         }
 
         CheckNotifications();
-        _settingsForm = new SettingsForm(_settings, _app, VrchatFolder(), _notificationsBlocked, SaveSettings, UnregisterAndExit, ClearHistory,
+        _settingsForm = new SettingsForm(_settings, _app, VrchatFolder(), _notificationsBlocked, SaveFromForm, UnregisterAndExit, ClearHistory,
             () => OpenList("読んだ QR の一覧", _app.History.Recent(History.Capacity)));
         _settingsForm.Show();
         _settingsForm.Activate();
@@ -350,9 +350,19 @@ sealed class TrayContext : ApplicationContext, IQrSink
         Volatile.Write(ref _settings, settings);
         _app.SettingsStore.Save(settings);
         _toasts.PlaySound = settings.PlaySound;
+        ApplyTargets();
+    }
+
+    /// <summary>
+    /// 設定の窓の OK。レジストリへの登録（Windows の起動時・右クリックのメニュー）は、窓が今の登録を読んで見せた値で書くので、ここでだけ行う。
+    /// メニューの「URL をブラウザで開く」の切り替えでも書くと、settings.json の控えが古いとき（「通知の登録を消して終了する」で
+    /// 右クリックのメニューを消したあと）に、ユーザーが ON にしていない登録を書き戻してしまう
+    /// </summary>
+    void SaveFromForm(Settings settings)
+    {
+        SaveSettings(settings);
         _app.Startup.Set(settings.StartWithWindows);
         _app.ImageMenu.Set(settings.ImageMenu);
-        ApplyTargets();
     }
 
     void ClearHistory()

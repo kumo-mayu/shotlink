@@ -49,7 +49,7 @@ public sealed record ToastText(string Title, string Body, string Footer)
 
     /// <summary>右クリックのメニューで選んだ画像に QR が無かった・読めなかった（仕様書 7章）。本文はファイルの名前</summary>
     public static ToastText NothingFound(string photo, bool unreadable) => unreadable
-        ? new("画像を読めませんでした", Shorten(Flatten(Path.GetFileName(photo)), BodyLimit), "壊れた画像か、読めない形式です（読めるのは PNG・JPEG・WebP）")
+        ? new("画像を読めませんでした", Shorten(Flatten(Path.GetFileName(photo)), BodyLimit), "壊れた画像か、読めない形式です")
         : new("QR コードが見つかりません", Shorten(Flatten(Path.GetFileName(photo)), BodyLimit), "小さく写った QR コードは読めないことがあります");
 
     /// <summary>メニューの「最近読んだ QR」の1行。改行をつぶし、長ければ切る</summary>

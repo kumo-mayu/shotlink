@@ -79,7 +79,9 @@ dotnet test
 2. `SHOTLINK_HOME` にその保存先を入れて `ShotLink.App\bin\Debug\net10.0-windows10.0.17763.0\ShotLink.exe` を起動する。
    `SHOTLINK_HOME` があると、通知の登録は `KumoMayu.ShotLink.Dev` になり、Windows の起動時の登録には触れない
 3. 素材は `dotnet run -c Release --project tools/QrBench -- --dump <作業用>\fixtures` で作り（RGBA の PNG と 8K）、
-   別のフォルダに写してから `watched` へ**移動**する
+   別のフォルダに写してから `watched` へ**移動**する。
+   右クリックのメニューから読む流れは、同じ `SHOTLINK_HOME` で `ShotLink.exe --read "<作業用>\fixtures\<画像>"` を起こして確かめる
+   （動いていない時・動いている時の両方。レジストリへの登録は開発用の起動では書かないので、実際の右クリックはユーザーに頼む）
 4. 確かめは `<保存先>\Logs\<日付>.log`（写真・QR・メモリの行）と `history.json`。設定の窓は `PrintWindow` で撮って見る
 5. **通知をクリックする確かめは人にしかできない。**ユーザーが席にいるときに、何を押すかを並べて頼む。
    クリック以外（通知が出たか・何件残ったか・置き換わったか）は自分で確かめ、人に頼まない。
