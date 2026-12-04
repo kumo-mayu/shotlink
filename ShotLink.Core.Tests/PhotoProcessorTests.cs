@@ -21,6 +21,10 @@ public class PhotoProcessorTests
             Batches.Add(batch);
             Handled.AddRange(batch.Select(d => (d, photo)));
         }
+
+        public List<(string Photo, bool Unreadable)> NotFound { get; } = [];
+
+        public void NothingFound(string photo, bool unreadable) => NotFound.Add((photo, unreadable));
     }
 
     sealed class ReadyProbe : IFileProbe
@@ -172,6 +176,46 @@ public class PhotoProcessorTests
         Assert.Null(stopped);
     }
 
+    [Fact]
+    public async Task 手で選んだ画像は_QR_が無い時と読めない時に知らせる()
+    {
+        var p = Create(new() { ["none.png"] = Photo(), ["broken.png"] = null, ["ok.png"] = Photo("https://a.example/") });
+        var failed = new List<string>();
+        p.PhotoFailed += failed.Add;
+        p.Enqueue("none.png", manual: true);
+        p.Enqueue("broken.png", manual: true);
+        p.Enqueue("never.png", manual: true);
+        p.Enqueue("ok.png", manual: true);
+        await p.CompleteAsync();
+
+        Assert.Equal([("none.png", false), ("broken.png", true), ("never.png", true)], _sink.NotFound);
+        Assert.Equal(["https://a.example/"], _sink.Handled.Select(h => h.Decision.Content.Text));
+        // 手で選んだ画像は見張りの控えに無いので、控えから外す知らせは出さない
+        Assert.Empty(failed);
+    }
+
+    [Fact]
+    public async Task 見張りの写真は_QR_が無くても知らせない()
+    {
+        var p = Create(new() { ["none.png"] = Photo(), ["broken.png"] = null });
+        p.Enqueue("none.png");
+        p.Enqueue("broken.png");
+        await p.CompleteAsync();
+        Assert.Empty(_sink.NotFound);
+    }
+
+    [Fact]
+    public async Task 手で選んだ画像も直接開くの決まりは見張りと同じ()
+    {
+        // 2026-12-04 ユーザー判断：手で選んだ画像も「URL をブラウザで開く」に従い、60 秒の決まりも同じに効く
+        var p = Create(new() { ["1.png"] = Photo("https://a.example/"), ["2.png"] = Photo("https://a.example/") });
+        _options = _options with { OpenDirectly = true };
+        p.Enqueue("1.png");
+        p.Enqueue("2.png", manual: true);
+        await p.CompleteAsync();
+        Assert.Equal([QrAction.Opened, QrAction.NotifyToOpen], _sink.Handled.Select(h => h.Decision.Action));
+    }
+
     sealed class ThrowOnceSink(Action onCall) : IQrSink
     {
         bool _thrown;
@@ -184,6 +228,10 @@ public class PhotoProcessorTests
                 _thrown = true;
                 throw new InvalidOperationException("試験のための失敗");
             }
+        }
+
+        public void NothingFound(string photo, bool unreadable)
+        {
         }
     }
 }

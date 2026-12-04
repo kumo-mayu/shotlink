@@ -42,6 +42,12 @@ public sealed record Settings
     /// <summary>Windows の起動時に起動する。実際の登録はレジストリの Run で、これは画面に出すための控え</summary>
     public bool StartWithWindows { get; init; }
 
+    /// <summary>
+    /// 画像の右クリックのメニューに「ShotLink で QR コードを読む」を出す（既定 OFF。仕様書 7章）。
+    /// 実際の登録はレジストリの SystemFileAssociations で、これは画面に出すための控え
+    /// </summary>
+    public bool ImageMenu { get; init; }
+
     /// <summary>通知の音を鳴らす。画面では裏返して「サイレント通知にする」と見せる</summary>
     public bool PlaySound { get; init; } = true;
 

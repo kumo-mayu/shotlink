@@ -124,6 +124,20 @@ public class FileReadyWaiterTests
     }
 
     [Fact]
+    public async Task 手で選んだ画像は短く待ってあきらめる()
+    {
+        var waited = TimeSpan.Zero;
+        Task Delay(TimeSpan d, CancellationToken _)
+        {
+            waited += d;
+            return Task.CompletedTask;
+        }
+
+        Assert.Null(await new FileReadyWaiter(new ScriptedProbe(Locked), Delay).WaitAsync("x.png", timeout: PhotoProcessor.ManualTimeout));
+        Assert.Equal(PhotoProcessor.ManualTimeout, waited);
+    }
+
+    [Fact]
     public async Task 本物のファイルでも読める()
     {
         using var dir = new TempDir();

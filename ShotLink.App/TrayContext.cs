@@ -30,7 +30,7 @@ sealed class TrayContext : ApplicationContext, IQrSink
     bool _processorStopped;
     bool _historySaveFailed;
 
-    public TrayContext(AppServices app, SingleInstance instance, bool announceStart)
+    public TrayContext(AppServices app, SingleInstance instance, bool announceStart, IReadOnlyList<string> readTargets)
     {
         // 画面の部品が1つも無いうちは、Windows Forms の受け渡し先が入っていない。先に入れてから捕まえる
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
@@ -71,6 +71,7 @@ sealed class TrayContext : ApplicationContext, IQrSink
 
         instance.Listen(() => _ui.Post(_ => OpenSettings(), null));
         app.Startup.Refresh();
+        app.ImageMenu.Refresh();
 
         ApplyTargets();
         CheckNotifications();
@@ -80,6 +81,21 @@ sealed class TrayContext : ApplicationContext, IQrSink
         }
 
         app.Log.Write($"起動：版 {Application.ProductVersion}・保存先 {app.Home}");
+
+        // 右クリックのメニューで選んだ画像。この起動の分と、あとから2つ目が渡してくる分（仕様書 7章）
+        foreach (var path in readTargets)
+        {
+            ReadManually(path);
+        }
+
+        instance.ListenRead(ReadManually);
+    }
+
+    /// <summary>手で選んだ画像を読む。一時停止の間も読む（止めるのは見張りだけ）。裏のスレッドからも呼ばれる</summary>
+    void ReadManually(string path)
+    {
+        _app.Log.Write($"手で読む：{Path.GetFileName(path)}");
+        _processor.Enqueue(path, manual: true);
     }
 
     // ---- 写真の処理から（裏のスレッド） ----
@@ -110,6 +126,9 @@ sealed class TrayContext : ApplicationContext, IQrSink
             SaveHistory(batch, photo);
         }, null);
     }
+
+    public void NothingFound(string photo, bool unreadable) =>
+        _ui.Post(_ => _toasts.ShowInfo(ToastText.NothingFound(photo, unreadable)), null);
 
     void SaveHistory(QrBatch batch, string photo)
     {
@@ -332,6 +351,7 @@ sealed class TrayContext : ApplicationContext, IQrSink
         _app.SettingsStore.Save(settings);
         _toasts.PlaySound = settings.PlaySound;
         _app.Startup.Set(settings.StartWithWindows);
+        _app.ImageMenu.Set(settings.ImageMenu);
         ApplyTargets();
     }
 
@@ -345,7 +365,9 @@ sealed class TrayContext : ApplicationContext, IQrSink
     void UnregisterAndExit()
     {
         Toasts.Unregister();
-        _app.Log.Write("通知の登録を消して終了");
+        // exe を消したあとに、右クリックのメニューが消した exe を指して残らないように（仕様書 7章）
+        _app.ImageMenu.Set(false);
+        _app.Log.Write("通知の登録と右クリックのメニューを消して終了");
         ExitThread();
     }
 

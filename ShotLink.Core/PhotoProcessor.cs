@@ -15,6 +15,12 @@ public interface IQrSink
 {
     /// <summary>1枚の写真から決めたこと（位置の順）。空のときは呼ばれない</summary>
     void Handle(QrBatch batch, string photo);
+
+    /// <summary>
+    /// 手で選んだ画像（ManualRead）に QR が無かった・画像を読めなかった。見張りで来た写真では呼ばれない：
+    /// 撮った写真の多くには QR が無いので、毎回知らせると邪魔になる。手で選んだときは、何も出ないと動いたかが分からない
+    /// </summary>
+    void NothingFound(string photo, bool unreadable);
 }
 
 /// <summary>
@@ -23,7 +29,14 @@ public interface IQrSink
 /// </summary>
 public sealed class PhotoProcessor : IAsyncDisposable
 {
-    readonly Channel<string> _queue = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
+    /// <summary>
+    /// 手で選んだ画像の、書き終わりを待つ長さ。選んだ画像は書き終わっているので、待つのは壊れた画像のときだけになる。
+    /// 見張りと同じ 10 秒だと、壊れた画像1枚で後ろの画像も 10 秒待たされた（2026-12-04 に確かめた）。
+    /// 終わりの印の無い JPEG を読む分（大きさが FileReadyWaiter.QuietPeriod の 1 秒変わらない）は残す
+    /// </summary>
+    public static readonly TimeSpan ManualTimeout = TimeSpan.FromSeconds(2);
+
+    readonly Channel<(string Path, bool Manual)> _queue = Channel.CreateUnbounded<(string, bool)>(new UnboundedChannelOptions { SingleReader = true });
     readonly FileReadyWaiter _waiter;
     readonly IImageLoader _loader;
     readonly QrReader _reader;
@@ -61,11 +74,15 @@ public sealed class PhotoProcessor : IAsyncDisposable
     /// </summary>
     public event Action<Exception>? Stopped;
 
-    public void Enqueue(string path)
+    /// <param name="manual">
+    /// 手で選んだ画像（ManualRead）。開く・まとめるの決まりは見張りと同じにする（2026-12-04 ユーザー判断）。
+    /// 違うのは、QR が無い・読めないときに知らせること（IQrSink.NothingFound）と、見張りの控えに触れないこと
+    /// </param>
+    public void Enqueue(string path, bool manual = false)
     {
         // 読み手が1人の行列は残りの数を数えられない（Reader.Count が NotSupportedException）。自分で数える
         Interlocked.Increment(ref _pending);
-        if (!_queue.Writer.TryWrite(path))
+        if (!_queue.Writer.TryWrite((path, manual)))
         {
             Interlocked.Decrement(ref _pending);
         }
@@ -95,11 +112,11 @@ public sealed class PhotoProcessor : IAsyncDisposable
 
     async Task LoopAsync()
     {
-        await foreach (var path in _queue.Reader.ReadAllAsync(_stop.Token))
+        await foreach (var (path, manual) in _queue.Reader.ReadAllAsync(_stop.Token))
         {
             try
             {
-                await ProcessAsync(path, _stop.Token);
+                await ProcessAsync(path, manual, _stop.Token);
             }
             catch (OperationCanceledException) when (_stop.IsCancellationRequested)
             {
@@ -110,7 +127,7 @@ public sealed class PhotoProcessor : IAsyncDisposable
                 // 1枚で落ちて見張り全体が止まらないように。何が起きたかはログで追う。
                 // 例外の文は書かない：渡した先の例外には QR の中身が入りうる（ログはホスト名まで。仕様書 7章）
                 Log($"写真の処理に失敗：{Path.GetFileName(path)}：{e.GetType().Name}：{e.TargetSite?.Name}");
-                Fail(path);
+                Fail(path, manual, unreadable: true);
             }
 
             if (Interlocked.Decrement(ref _pending) == 0)
@@ -141,11 +158,19 @@ public sealed class PhotoProcessor : IAsyncDisposable
         }
     }
 
-    void Fail(string path)
+    void Fail(string path, bool manual, bool unreadable)
     {
         try
         {
-            PhotoFailed?.Invoke(path);
+            if (manual)
+            {
+                // 手で選んだ画像は見張りの控えに無い。控えから外す代わりに、読めなかったと知らせる
+                _sink.NothingFound(path, unreadable);
+            }
+            else if (unreadable)
+            {
+                PhotoFailed?.Invoke(path);
+            }
         }
         catch (Exception)
         {
@@ -179,13 +204,13 @@ public sealed class PhotoProcessor : IAsyncDisposable
         return image is null ? null : _reader.Read(image).Select(f => f.Text).ToList();
     }
 
-    async Task ProcessAsync(string path, CancellationToken cancel)
+    async Task ProcessAsync(string path, bool manual, CancellationToken cancel)
     {
-        var snapshot = await _waiter.WaitAsync(path, cancel);
+        var snapshot = await _waiter.WaitAsync(path, cancel, manual ? ManualTimeout : null);
         if (snapshot is null)
         {
             Log($"書き込みが終わらないので読まない：{Path.GetFileName(path)}");
-            Fail(path);
+            Fail(path, manual, unreadable: true);
             return;
         }
 
@@ -193,12 +218,16 @@ public sealed class PhotoProcessor : IAsyncDisposable
         if (texts is null)
         {
             Log($"画像として読めない：{Path.GetFileName(path)}");
-            Fail(path);
+            Fail(path, manual, unreadable: true);
             return;
         }
 
         var batch = _dispatcher.Decide(texts, _options());
-
+        if (batch.Count == 0 && manual)
+        {
+            Log($"QR が無い：{Path.GetFileName(path)}");
+            Fail(path, manual, unreadable: false);
+        }
 
         foreach (var decision in batch)
         {

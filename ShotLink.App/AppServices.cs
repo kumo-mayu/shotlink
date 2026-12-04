@@ -13,6 +13,7 @@ sealed class AppServices
         SettingsStore = new JsonFileStore<Settings>(Path.Combine(home, "settings.json"), () => new Settings());
         History = new History(Path.Combine(home, "history.json"));
         Startup = new StartupRegistration(allowed: !development);
+        ImageMenu = new ImageMenuRegistration(allowed: !development);
 
         // 試しの起動では、本物の VRChat の設定を読まず、保存先に置いた config.json を見る。
         // 無ければ既定の場所（ピクチャの下）になるので、確かめでは settings.json の watchVrchat を false にしておく
@@ -28,5 +29,6 @@ sealed class AppServices
     public JsonFileStore<Settings> SettingsStore { get; }
     public History History { get; }
     public StartupRegistration Startup { get; }
+    public ImageMenuRegistration ImageMenu { get; }
     public string VrchatConfigPath { get; }
 }

@@ -42,6 +42,7 @@ sealed class SettingsForm : Form
         Height = 110,
     };
     readonly CheckBox _startWithWindows = new() { Text = "Windows の起動時に ShotLink を起動する", AutoSize = true };
+    readonly CheckBox _imageMenu = new() { Text = $"画像の右クリックのメニューに「{ImageMenuRegistration.Label}」を出す", AutoSize = true };
 
     public SettingsForm(Settings settings, AppServices app, string vrchatFolder, bool notificationsBlocked,
         Action<Settings> save, Action unregisterAndExit, Action clearHistory, Action openHistory)
@@ -133,6 +134,15 @@ sealed class SettingsForm : Form
         if (!app.Startup.Allowed)
         {
             _startWithWindows.Enabled = false;
+            other.Controls.Add(Note("確かめ用の起動のため、変更できません。"));
+        }
+
+        other.Controls.Add(_imageMenu);
+        // 新しいメニューに直接出すには署名したパッケージが要る（ImageMenuRegistration の説明）
+        other.Controls.Add(Note("Windows 11 では「その他のオプションを確認」の中か、Shift＋右クリックで出ます。"));
+        if (!app.ImageMenu.Allowed)
+        {
+            _imageMenu.Enabled = false;
             other.Controls.Add(Note("確かめ用の起動のため、変更できません。"));
         }
 
@@ -242,6 +252,7 @@ sealed class SettingsForm : Form
         UpdateEnabled();
         _watchVrchat.Checked = s.WatchVrchat;
         _startWithWindows.Checked = _app.Startup.Allowed ? _app.Startup.IsEnabled() : s.StartWithWindows;
+        _imageMenu.Checked = _app.ImageMenu.Allowed ? _app.ImageMenu.IsEnabled() : s.ImageMenu;
         foreach (var f in s.ExtraFolders)
         {
             _folders.Items.Add(new ListViewItem(f.Path) { Checked = f.IncludeSubfolders });
@@ -262,6 +273,7 @@ sealed class SettingsForm : Form
         PlaySound = !_silent.Checked,
         WatchVrchat = _watchVrchat.Checked,
         StartWithWindows = _startWithWindows.Checked,
+        ImageMenu = _imageMenu.Checked,
         ExtraFolders = _folders.Items.Cast<ListViewItem>().Select(i => new ExtraFolder(i.Text, i.Checked)).ToArray(),
     };
 
@@ -364,7 +376,7 @@ sealed class SettingsForm : Form
     void Unregister()
     {
         var answer = MessageBox.Show(this,
-            "Windows の通知の一覧から ShotLink を消して、ShotLink を終了します。",
+            "Windows の通知の一覧と画像の右クリックのメニューから ShotLink を消して、ShotLink を終了します。",
             "ShotLink", MessageBoxButtons.OKCancel, MessageBoxIcon.None);
         if (answer == DialogResult.OK)
         {

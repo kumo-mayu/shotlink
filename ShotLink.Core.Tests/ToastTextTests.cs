@@ -20,6 +20,26 @@ public class ToastTextTests
     }
 
     [Fact]
+    public void 手で選んだ画像に_QR_が無いと名前を出して知らせる()
+    {
+        var t = ToastText.NothingFound(@"C:\Users\User\Downloads\poster.png", unreadable: false);
+        Assert.Equal("QR コードが見つかりません", t.Title);
+        Assert.Equal("poster.png", t.Body);
+
+        var u = ToastText.NothingFound(@"C:\Users\User\Downloads\broken.webp", unreadable: true);
+        Assert.Equal("画像を読めませんでした", u.Title);
+        Assert.Equal("broken.webp", u.Body);
+    }
+
+    [Fact]
+    public void 手で選んだ画像の名前から見えない文字を取り除く()
+    {
+        // ファイルの名前は他人が付けた物（ダウンロードした画像）なので、QR の中身と同じに扱う
+        var t = ToastText.NothingFound("C:\\x\\gnp.\u202Eevil.png", unreadable: false);
+        Assert.Equal("gnp.evil.png", t.Body);
+    }
+
+    [Fact]
     public void URL_は一行目にホスト名()
     {
         var t = ToastText.For(D("https://booth.pm/ja/items/1", QrAction.NotifyToOpen));

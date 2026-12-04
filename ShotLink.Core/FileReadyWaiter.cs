@@ -41,7 +41,8 @@ public sealed class FileReadyWaiter(IFileProbe probe, Func<TimeSpan, Cancellatio
     /// 書き終わったら、ファイルを丸ごと写し取って返す。あきらめたら null。
     /// 写しを返すのは、読み込み（8K で約 0.5 秒）の間に 写真に情報を書き足す道具がファイルを書き直しても、混ざった中身を読まないため
     /// </summary>
-    public async Task<FileSnapshot?> WaitAsync(string path, CancellationToken cancel = default)
+    /// <param name="timeout">あきらめるまでの長さ。省くと Timeout</param>
+    public async Task<FileSnapshot?> WaitAsync(string path, CancellationToken cancel = default, TimeSpan? timeout = null)
     {
         long? previous = null;
         var quiet = TimeSpan.Zero;
@@ -75,7 +76,7 @@ public sealed class FileReadyWaiter(IFileProbe probe, Func<TimeSpan, Cancellatio
                 quiet = TimeSpan.Zero;
             }
 
-            if (waited >= Timeout)
+            if (waited >= (timeout ?? Timeout))
             {
                 return null;
             }

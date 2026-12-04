@@ -17,6 +17,9 @@ public enum ToastKind
 
     /// <summary>まとめた通知。クリックでその写真の QR の一覧を開く（中身は写真の名前）</summary>
     List,
+
+    /// <summary>知らせるだけ（右クリックで選んだ画像に QR が無かった）。クリックしても何もしない</summary>
+    Info,
 }
 
 /// <summary>トースト通知（仕様書 8章 [決定]）。クリックは裏のスレッドで届くので、受け取る側が画面のスレッドへ渡す</summary>
@@ -70,6 +73,8 @@ sealed class Toasts : IDisposable
     public void ShowSettingsHint(string title, string body) => Show(ToastKind.Settings, "", title, body, "クリックで設定を開きます");
 
     public void ShowStarted(ToastText text) => Show(ToastKind.Settings, "", text.Title, text.Body, text.Footer);
+
+    public void ShowInfo(ToastText text) => Show(ToastKind.Info, "", text.Title, text.Body, text.Footer);
 
     /// <summary>Windows への通知の登録を消す（仕様書 8章。exe を消す前に押してもらう）</summary>
     public static void Unregister() => ToastNotificationManagerCompat.Uninstall();
