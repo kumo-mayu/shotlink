@@ -72,7 +72,7 @@ dotnet test
 
 ### アプリを起動して確かめる
 
-手順は `app-check` スキル。起動の前に、`SHOTLINK_HOME` に作業用の保存先を入れ、その `settings.json` で `"watchVrchat": false` にする（付けないと本番の保存先と本物の写真フォルダを開く）。
+手順は `app-check` スキル。起動の前に、`SHOTLINK_HOME` に作業用の保存先を入れ、その `settings.json` で `"watchVrchat": false` にする（付けないと本番の保存先と本物の写真フォルダを開く）。終えるときは、開発用の通知を消してから止める（残った通知をクリックされると、`SHOTLINK_HOME` なしで起き、本番の保存先で動く）。
 
 ---
 
