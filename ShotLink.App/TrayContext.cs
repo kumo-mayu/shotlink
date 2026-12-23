@@ -479,7 +479,7 @@ sealed class TrayContext : ApplicationContext, IQrSink
         if (_app.Development)
         {
             // 開発用の通知を残すと、止まっている間にクリックされたとき、Windows が SHOTLINK_HOME を付けずに exe を起こし、
-            // 本番の保存先と本番の登録で動いてしまう（CLAUDE.md「アプリを起動して確かめる」6・Codex の点検 2026-10-14）
+            // 本番の保存先と本番の登録で動いてしまう（app-check スキルの 6・Codex の点検 2026-10-14）
             Toasts.ClearAll();
         }
         _settingsForm?.Close();
